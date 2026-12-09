@@ -409,7 +409,14 @@ internal class AutomotiveMediaLibrary(
         val remoteSucceeded: Boolean,
     )
 
+    private data class CachedArtistSearch(
+        val artists: List<ArtistItem>,
+        val cachedAtMs: Long,
+        val remoteSucceeded: Boolean,
+    )
+
     private val searchResults = ConcurrentHashMap<String, CachedSearch>()
+    private val artistSearchResults = ConcurrentHashMap<String, CachedArtistSearch>()
     private val remotePlaylists = ConcurrentHashMap<String, RemotePlaylistState>()
     private val remotePlaylistLocks = ConcurrentHashMap<String, Mutex>()
     private val homeLock = Mutex()
@@ -789,7 +796,44 @@ internal class AutomotiveMediaLibrary(
         query: String,
         page: Int,
         pageSize: Int,
-    ): List<MediaItem> = AutomotivePaging.page(cacheSongQueue(searchSongs(query).map(::song), "auto:search:$query"), page, pageSize)
+    ): List<MediaItem> {
+        val artists = searchArtists(query).map { artist ->
+            folder(
+                AutomotiveMediaIds.artist(artist.id),
+                ArtistNameAliases.resolve(artist.id, artist.title),
+                MediaMetadata.MEDIA_TYPE_ARTIST,
+                artist.thumbnail,
+            )
+        }
+        val songs = cacheSongQueue(searchSongs(query).map(::song), "auto:search:$query")
+        return AutomotivePaging.page(artists + songs, page, pageSize)
+    }
+
+    suspend fun searchResultCount(query: String): Int = searchArtists(query).size + searchSongs(query).size
+
+    private suspend fun searchArtists(query: String): List<ArtistItem> {
+        val trimmed = query.trim()
+        val key = trimmed.lowercase()
+        if (key.isBlank()) return emptyList()
+
+        val connected = isNetworkConnected()
+        artistSearchResults[key]
+            ?.takeIf { nowMs() - it.cachedAtMs < SEARCH_CACHE_TTL_MS && (!connected || it.remoteSucceeded) }
+            ?.let { return BlockedContent.filterItems(it.artists).filterIsInstance<ArtistItem>() }
+
+        val page = repository.searchFiltered(trimmed, SearchFilter.ARTIST)
+        val artists =
+            page.items
+                .filterIsInstance<ArtistItem>()
+                .filter { it.id.isNotBlank() }
+                .distinctBy { it.id }
+                .take(SEARCH_LIMIT)
+        if (artistSearchResults.size >= MAX_CACHED_SEARCHES) {
+            artistSearchResults.keys.firstOrNull()?.let(artistSearchResults::remove)
+        }
+        artistSearchResults[key] = CachedArtistSearch(artists, nowMs(), page.onlineSearchFailed == false)
+        return BlockedContent.filterItems(artists).filterIsInstance<ArtistItem>()
+    }
 
     suspend fun searchSongs(query: String): List<SongItem> {
         invalidateChangedLikeQueues()
@@ -1195,7 +1239,10 @@ internal class AutomotiveMediaLibrary(
                 (if (bookmarked) database.dao().storedArtistSongs(artistId) else database.dao().artistSongsByNameAsc(artistId))
                     .first()
                     .map { it.toSongItem() }
-            val remote = bookmarked || homeItems.any { it is ArtistItem && it.id == artistId }
+            val remote =
+                bookmarked ||
+                    homeItems.any { it is ArtistItem && it.id == artistId } ||
+                    artistSearchResults.values.any { search -> search.artists.any { it.id == artistId } }
             return collectionSongs(stored, remote) { repository.getArtistSongs(artistId) }.map(::song)
         }
         AutomotiveMediaIds.localPlaylistId(parentId)?.let { playlistId ->

@@ -284,6 +284,7 @@ fun SearchContent(
                             onSuggestionClick = onHistoryItemClick,
                             onSuggestionInsert = onHistoryItemInsert,
                             onItemClick = onItemClick,
+                            onItemLongClick = onItemLongClick,
                             text = text,
                             bottomContentPadding = contentPadding.calculateBottomPadding(),
                             isWide = isWide,
@@ -696,6 +697,7 @@ private fun SearchSuggestionsList(
     onSuggestionClick: (String) -> Unit,
     onSuggestionInsert: (String) -> Unit,
     onItemClick: (YTItem) -> Unit,
+    onItemLongClick: (YTItem) -> Unit,
     text: SearchContentText,
     bottomContentPadding: Dp = 0.dp,
     isWide: Boolean = false,
@@ -777,6 +779,7 @@ private fun SearchSuggestionsList(
                             text = text,
                             shape = searchListItemShape(index, recommendedItems.size),
                             onClick = { onItemClick(item) },
+                            onMenuClick = { onItemLongClick(item) },
                         )
                     }
                 }
@@ -869,6 +872,7 @@ private fun SearchRecommendationRow(
     text: SearchContentText,
     shape: RoundedCornerShape,
     onClick: () -> Unit,
+    onMenuClick: () -> Unit,
 ) {
     val artworkShape =
         when (item) {
@@ -931,6 +935,19 @@ private fun SearchRecommendationRow(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (item is SongItem) {
+                IconButton(
+                    modifier = Modifier.navigationPopupSource(),
+                    onClick = onMenuClick,
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        MetrolistIcons.Default.MoreVert,
+                        contentDescription = stringResource(Res.string.more_options),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }

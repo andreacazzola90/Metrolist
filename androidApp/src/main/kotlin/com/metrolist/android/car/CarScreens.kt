@@ -3,6 +3,7 @@ package com.metrolist.android.car
 import android.content.ComponentName
 import android.os.Bundle
 import androidx.car.app.CarContext
+import androidx.car.app.CarToast
 import androidx.car.app.Screen
 import androidx.car.app.ScreenManager
 import androidx.car.app.constraints.ConstraintManager
@@ -29,10 +30,12 @@ import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaBrowser
 import androidx.media3.session.MediaConstants
 import androidx.media3.session.MediaLibraryService.LibraryParams
+import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.metrolist.android.R
+import com.metrolist.android.constants.MediaSessionConstants
 import com.metrolist.android.playback.AutomotiveMediaIds
 import com.metrolist.android.playback.MediaArtworkProvider
 import com.metrolist.android.playback.MusicService
@@ -145,6 +148,19 @@ internal class CarMediaConnection(
         browser.setMediaItem(item)
         browser.prepare()
         browser.play()
+    }
+
+    suspend fun addToQueue(
+        item: MediaItem,
+        playNext: Boolean,
+    ) {
+        val args =
+            Bundle().apply {
+                putString(MediaConstants.EXTRA_KEY_MEDIA_ID, item.mediaId)
+                putBoolean(MediaSessionConstants.EXTRA_PLAY_NEXT, playNext)
+            }
+        val result = browser().sendCustomCommand(MediaSessionConstants.CommandAddToQueue, args).await()
+        check(result.resultCode == SessionResult.RESULT_SUCCESS) { "Car queue action failed: ${result.resultCode}" }
     }
 }
 
@@ -310,7 +326,36 @@ internal class CarBrowseScreen(
                 .setOnClickListener { open(item) }
         (metadata.subtitle ?: metadata.artist)?.takeIf { it.isNotBlank() }?.let(builder::addText)
         artwork(item)?.let { builder.setImage(it, Row.IMAGE_TYPE_LARGE) }
+        if (AutomotiveMediaIds.songId(item.mediaId) != null) {
+            builder.addAction(queueAction(item, playNext = true))
+            builder.addAction(queueAction(item, playNext = false))
+        }
         return builder.build()
+    }
+
+    private fun queueAction(
+        item: MediaItem,
+        playNext: Boolean,
+    ): Action {
+        val label = if (playNext) R.string.play_next else R.string.add_to_queue
+        val icon = if (playNext) R.drawable.ic_car_play_next else R.drawable.ic_notification_queue_add
+        return Action
+            .Builder()
+            .setTitle(carContext.getString(label))
+            .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, icon)).build())
+            .setOnClickListener {
+                lifecycleScope.launch {
+                    try {
+                        media.addToQueue(item, playNext)
+                        CarToast.makeText(carContext, label, CarToast.LENGTH_SHORT).show()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Timber.w(error, "Car templates could not add %s to queue", item.mediaId)
+                        CarToast.makeText(carContext, R.string.error_unknown, CarToast.LENGTH_LONG).show()
+                    }
+                }
+            }.build()
     }
 
     private fun title(item: MediaItem): CharSequence = requireNotNull(item.mediaMetadata.title)

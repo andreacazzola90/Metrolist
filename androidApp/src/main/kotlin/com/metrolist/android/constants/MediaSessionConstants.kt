@@ -11,6 +11,7 @@ import androidx.media3.session.SessionCommand
 object MediaSessionConstants {
     const val ACTION_TOGGLE_START_RADIO = "TOGGLE_START_RADIO"
     const val ACTION_ADD_TO_QUEUE = "ADD_TO_QUEUE"
+    const val EXTRA_PLAY_NEXT = "PLAY_NEXT"
     const val ACTION_TOGGLE_LIKE = "TOGGLE_LIKE"
     const val ACTION_TOGGLE_REPEAT = "TOGGLE_REPEAT"
     const val ACTION_TOGGLE_SHUFFLE = "TOGGLE_SHUFFLE"
