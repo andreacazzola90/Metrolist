@@ -3757,6 +3757,7 @@ class MusicService :
                 }
 
                 MediaSessionConstants.ACTION_ADD_TO_QUEUE -> {
+                    val playNext = args.getBoolean(MediaSessionConstants.EXTRA_PLAY_NEXT, false)
                     return serviceScope.future {
                         addAutomotiveSongToQueue(
                             mediaId = args.getString(MediaConstants.EXTRA_KEY_MEDIA_ID),
@@ -3766,7 +3767,17 @@ class MusicService :
                                 playbackRestoreJob.join()
                                 resolveMediaAdditions(listOf(item))
                             },
-                            append = { items -> session.player.addMediaItems(items) },
+                            append = { items ->
+                                val songs =
+                                    items.map { item ->
+                                        checkNotNull(automotiveLibrary.resolveCachedSong(item)) { "Unresolved automotive queue item" }
+                                            .asManuallyAddedQueueItem()
+                                    }
+                                val action = if (playNext) DcPlaybackAction.PLAY_NEXT else DcPlaybackAction.ADD
+                                if (!AndroidDeviceConnect.intercept(DcPlaybackCommand(action, songs = songs))) {
+                                    addToQueue(songs, playNext)
+                                }
+                            },
                         )
                     }
                 }
@@ -3896,7 +3907,7 @@ class MusicService :
                     LibraryResult.ofError(SessionError.ERROR_BAD_VALUE, params)
                 } else {
                     try {
-                        val count = automotiveLibrary.searchSongs(query).size
+                        val count = automotiveLibrary.searchResultCount(query)
                         session.notifySearchResultChanged(browser, query, count, params)
                         LibraryResult.ofVoid(params)
                     } catch (error: CancellationException) {
