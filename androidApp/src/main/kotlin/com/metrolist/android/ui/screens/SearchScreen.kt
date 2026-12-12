@@ -90,9 +90,12 @@ import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.android.viewmodels.SearchViewModel
 import com.metrolist.innertubex.utils.YouTubeUrlParser
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.add_to_queue
 import com.metrolist.shared.generated.resources.album_link
 import com.metrolist.shared.generated.resources.artist_link
+import com.metrolist.shared.generated.resources.home_load_item_failed
 import com.metrolist.shared.generated.resources.pin_to_speed_dial
+import com.metrolist.shared.generated.resources.play_next
 import com.metrolist.shared.generated.resources.play_playlist
 import com.metrolist.shared.generated.resources.playlist_link
 import com.metrolist.shared.generated.resources.recognize_music
@@ -199,6 +202,28 @@ fun SearchScreen(
     var showArtistMenu by remember { mutableStateOf<ArtistItem?>(null) }
     var showPlaylistMenu by remember { mutableStateOf<PlaylistItem?>(null) }
     var showPodcastMenu by remember { mutableStateOf<PodcastItem?>(null) }
+
+    // Queues every song of an album, artist or playlist (recommended items included),
+    // either right after the current track ("Play next") or at the end of the queue.
+    fun queueItemSongs(
+        item: YTItem,
+        playNext: Boolean,
+    ) {
+        scope.launch {
+            try {
+                val songs = loadMediaItemSongs(item)
+                if (songs.isEmpty()) {
+                    Toast.makeText(context, getString(Res.string.home_load_item_failed, item.title), Toast.LENGTH_SHORT).show()
+                } else {
+                    playerConnection?.addToQueue(songs, playNext = playNext)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(context, getString(Res.string.home_load_item_failed, item.title), Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     fun withPodcastSongs(
         podcast: PodcastItem,
@@ -506,6 +531,7 @@ fun SearchScreen(
                                 is ArtistItem -> showArtistMenu = item
                                 is PlaylistItem -> showPlaylistMenu = item
                                 is PodcastItem -> showPodcastMenu = item
+                                is EpisodeItem -> showSongMenu = item.toSongItem()
                                 else -> Unit
                             }
                         },
@@ -627,16 +653,13 @@ fun SearchScreen(
                 showAlbumMenu = null
                 playerConnection?.playAlbum(album.id, album.title)
             },
+            onPlayNext = {
+                showAlbumMenu = null
+                queueItemSongs(album, playNext = true)
+            },
             onAddToQueue = {
                 showAlbumMenu = null
-                scope.launch {
-                    playerConnection?.addToQueue(
-                        GlobalYouTubeRepository.instance
-                            .getAlbum(album.id)
-                            ?.songs
-                            .orEmpty(),
-                    )
-                }
+                queueItemSongs(album, playNext = false)
             },
             onShare = {
                 showAlbumMenu = null
@@ -649,6 +672,14 @@ fun SearchScreen(
         ArtistContextMenu(
             artist = artist,
             onDismiss = { showArtistMenu = null },
+            onPlayNext = {
+                showArtistMenu = null
+                queueItemSongs(artist, playNext = true)
+            },
+            onAddToQueue = {
+                showArtistMenu = null
+                queueItemSongs(artist, playNext = false)
+            },
             onShuffleArtist = {
                 showArtistMenu = null
                 scope.launch {
@@ -699,6 +730,14 @@ fun SearchScreen(
                 showPlaylistMenu = null
                 playerConnection?.playPlaylist(playlist.id, playlist.title, shuffle = true)
             },
+            onPlayNext = {
+                showPlaylistMenu = null
+                queueItemSongs(playlist, playNext = true)
+            },
+            onAddToQueue = {
+                showPlaylistMenu = null
+                queueItemSongs(playlist, playNext = false)
+            },
             onShare = {
                 showPlaylistMenu = null
                 context.copyToClipboard(
@@ -717,12 +756,16 @@ private fun ArtistContextMenu(
     onDismiss: () -> Unit,
     onShuffleArtist: () -> Unit,
     onShare: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
 ) {
     ArtistMenu(
         artist = artist,
         onDismiss = onDismiss,
         onShuffle = onShuffleArtist,
         onShare = onShare,
+        onPlayNext = onPlayNext,
+        onAddToQueue = onAddToQueue,
     )
 }
 
@@ -734,6 +777,8 @@ private fun PlaylistContextMenu(
     onPlayPlaylist: () -> Unit,
     onShufflePlaylist: () -> Unit,
     onShare: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
 ) {
     val speedDialToggle = rememberSpeedDialToggle(playlist)
     AdaptiveModalBottomSheet(onDismissRequest = onDismiss) {
@@ -760,6 +805,16 @@ private fun PlaylistContextMenu(
                             icon = { Icon(MetrolistIcons.Rounded.Shuffle, contentDescription = null) },
                             title = { Text(stringResource(Res.string.shuffle_playlist)) },
                             onClick = onShufflePlaylist,
+                        ),
+                        Material3MenuItemData(
+                            icon = { Icon(MetrolistIcons.AutoMirrored.Filled.PlaylistPlay, contentDescription = null) },
+                            title = { Text(stringResource(Res.string.play_next)) },
+                            onClick = onPlayNext,
+                        ),
+                        Material3MenuItemData(
+                            icon = { Icon(MetrolistIcons.AutoMirrored.Outlined.QueueMusic, contentDescription = null) },
+                            title = { Text(stringResource(Res.string.add_to_queue)) },
+                            onClick = onAddToQueue,
                         ),
                         Material3MenuItemData(
                             icon = { Icon(MetrolistIcons.Outlined.Share, contentDescription = null) },

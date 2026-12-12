@@ -4,6 +4,7 @@ import com.metrolist.innertubex.utils.YouTubeUrlParser
 import com.metrolist.shared.api.YouTubeRepository
 import com.metrolist.shared.auth.isDelegationInstallationOf
 import com.metrolist.shared.auth.isVisitorPublicationOf
+import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SearchResultPage
 import com.metrolist.shared.model.SearchSuggestions
@@ -17,6 +18,8 @@ import com.metrolist.shared.state.GlobalYouTubeRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -140,72 +143,36 @@ class SearchViewModel(
                 query = query,
                 isQuerySubmitted = true,
                 isSearching = true,
+                hasSearched = true,
                 searchFailed = false,
                 searchSuggestions = null,
                 searchSummary = null,
                 unfilteredSearchSummary = null,
-                selectedFilter = null,
+                // Results are split into tabs (Artists, Playlists, Albums, Tracks, ...);
+                // a submitted search opens on the first tab.
+                selectedFilter = SearchFilter.ARTIST,
                 unfilteredResults = null,
                 filteredResults = null,
             )
         }
-        search(recordSearchHistory = !Settings.shared.pauseSearchHistory)
+        searchFiltered(SearchFilter.ARTIST)
     }
 
     fun search(recordSearchHistory: Boolean = false) {
-        val currentQuery = _uiState.value.query
-        if (currentQuery.isEmpty()) return
-        if (recordSearchHistory) addSearchHistory(currentQuery)
-        val pendingHistoryMutation = historyMutationJob.takeIf { recordSearchHistory }
-
-        searchJob?.cancel()
-        filterJob?.cancel()
-        cancelLoadMore()
-        searchJob =
-            scope.launch {
-                pendingHistoryMutation?.join()
-                _uiState.update {
-                    it.copy(
-                        isSearching = true,
-                        searchFailed = false,
-                        hasSearched = true,
-                        selectedFilter = null,
-                        unfilteredResults = null,
-                        filteredResults = null,
-                    )
-                }
-
-                try {
-                    val summary =
-                        repository.getSearchSummary(
-                            currentQuery,
-                            recordSearchHistory = recordSearchHistory,
-                        )
-                    if (isCurrentSearchRequest(_uiState.value, currentQuery, filter = null)) {
-                        _uiState.update { state ->
-                            state.copy(
-                                unfilteredSearchSummary = summary,
-                                searchSummary = summary.withoutBlockedSongs(),
-                                searchFailed = summary.onlineSearchFailed,
-                                isSearching = false,
-                            )
-                        }
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    if (isCurrentSearchRequest(_uiState.value, currentQuery, filter = null)) {
-                        clearResults()
-                        _uiState.update { it.copy(isSearching = false, searchFailed = true) }
-                    }
-                }
-            }
+        // Kept for callers that refresh the current query: it reloads the first results tab.
+        searchFiltered(SearchFilter.ARTIST, recordSearchHistory)
     }
 
     fun searchFiltered(filter: SearchFilter) {
+        searchFiltered(filter, recordSearchHistory = !Settings.shared.pauseSearchHistory)
+    }
+
+    private fun searchFiltered(
+        filter: SearchFilter,
+        recordSearchHistory: Boolean,
+    ) {
         val currentQuery = _uiState.value.query
         if (currentQuery.isEmpty()) return
-        val recordSearchHistory = !Settings.shared.pauseSearchHistory
         if (recordSearchHistory) addSearchHistory(currentQuery)
         val pendingHistoryMutation = historyMutationJob.takeIf { recordSearchHistory }
 
@@ -215,15 +182,12 @@ class SearchViewModel(
         filterJob =
             scope.launch {
                 pendingHistoryMutation?.join()
-                _uiState.update { it.copy(isSearching = true, selectedFilter = filter, searchFailed = false) }
+                _uiState.update {
+                    it.copy(isSearching = true, hasSearched = true, selectedFilter = filter, searchFailed = false)
+                }
 
                 try {
-                    val result =
-                        repository.searchFiltered(
-                            currentQuery,
-                            filter,
-                            recordSearchHistory = recordSearchHistory,
-                        )
+                    val result = searchTabResults(currentQuery, filter, recordSearchHistory)
                     if (isCurrentSearchRequest(_uiState.value, currentQuery, filter)) {
                         _uiState.update { state ->
                             state.copy(
@@ -250,6 +214,34 @@ class SearchViewModel(
                     }
                 }
             }
+    }
+
+    private suspend fun searchTabResults(
+        query: String,
+        filter: SearchFilter,
+        recordSearchHistory: Boolean,
+    ): SearchResultPage {
+        if (filter != SearchFilter.PLAYLIST) {
+            return repository.searchFiltered(query, filter, recordSearchHistory = recordSearchHistory)
+        }
+        // The Playlists tab merges featured and community playlists, without duplicates.
+        return coroutineScope {
+            val featured = async { repository.searchFiltered(query, SearchFilter.FEATURED_PLAYLIST, recordSearchHistory = recordSearchHistory) }
+            val community = async { repository.searchFiltered(query, SearchFilter.COMMUNITY_PLAYLIST, recordSearchHistory = recordSearchHistory) }
+            val featuredPage = featured.await()
+            val communityPage = community.await()
+            val items =
+                (featuredPage.items + communityPage.items)
+                    .filterIsInstance<PlaylistItem>()
+                    .distinctBy { it.id }
+            val failed = featuredPage.onlineSearchFailed && communityPage.onlineSearchFailed
+            SearchResultPage(
+                items = items,
+                continuation = null,
+                onlineSearchFailed = failed,
+                onlineSearchError = if (failed) featuredPage.onlineSearchError ?: communityPage.onlineSearchError else null,
+            )
+        }
     }
 
     fun retryLoadMoreFilteredResults() {

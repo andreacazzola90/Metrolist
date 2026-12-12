@@ -1917,7 +1917,7 @@ class YouTubeRepository(
                     SearchFilter.EPISODE -> it is SongItem && it.isPodcast
                     SearchFilter.ALBUM -> it is AlbumItem
                     SearchFilter.ARTIST -> it is ArtistItem
-                    SearchFilter.FEATURED_PLAYLIST, SearchFilter.COMMUNITY_PLAYLIST -> it is PlaylistItem
+                    SearchFilter.FEATURED_PLAYLIST, SearchFilter.COMMUNITY_PLAYLIST, SearchFilter.PLAYLIST -> it is PlaylistItem
                     SearchFilter.PODCAST, SearchFilter.PROFILE -> false
                 }
             }

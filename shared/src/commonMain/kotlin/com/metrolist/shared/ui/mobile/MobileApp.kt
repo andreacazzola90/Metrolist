@@ -2206,6 +2206,7 @@ fun MobileApp(
                                     showPlayer = false
                                     open(MobileRoute.ListenTogether())
                                 },
+                                onNavigateToSearch = { selectTab(MobileRoute.Search) },
                                 onNavigateToArtist = { artistId ->
                                     showPlayer = false
                                     open(

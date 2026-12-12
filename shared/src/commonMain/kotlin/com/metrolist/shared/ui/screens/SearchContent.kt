@@ -53,8 +53,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +76,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -129,7 +132,6 @@ import com.metrolist.shared.ui.components.AlbumPlayButton
 import com.metrolist.shared.ui.components.AlertDialog
 import com.metrolist.shared.ui.components.ArtistSubtitle
 import com.metrolist.shared.ui.components.BlurredArtworkBackground
-import com.metrolist.shared.ui.components.ChipShelf
 import com.metrolist.shared.ui.components.CollectionPreviews
 import com.metrolist.shared.ui.components.ContainedLoadingIndicator
 import com.metrolist.shared.ui.components.FittingText
@@ -697,7 +699,7 @@ private fun SearchSuggestionsList(
     onSuggestionClick: (String) -> Unit,
     onSuggestionInsert: (String) -> Unit,
     onItemClick: (YTItem) -> Unit,
-    onItemLongClick: (YTItem) -> Unit,
+    onItemLongClick: (YTItem) -> Unit = {},
     text: SearchContentText,
     bottomContentPadding: Dp = 0.dp,
     isWide: Boolean = false,
@@ -779,7 +781,7 @@ private fun SearchSuggestionsList(
                             text = text,
                             shape = searchListItemShape(index, recommendedItems.size),
                             onClick = { onItemClick(item) },
-                            onMenuClick = { onItemLongClick(item) },
+                            onLongClick = { onItemLongClick(item) },
                         )
                     }
                 }
@@ -865,6 +867,7 @@ private fun SearchSuggestionRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun SearchRecommendationRow(
     item: YTItem,
@@ -872,7 +875,7 @@ private fun SearchRecommendationRow(
     text: SearchContentText,
     shape: RoundedCornerShape,
     onClick: () -> Unit,
-    onMenuClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     val artworkShape =
         when (item) {
@@ -891,7 +894,9 @@ private fun SearchRecommendationRow(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = 72.dp)
-                    .clickable(onClick = onClick)
+                    // Long-press (or the trailing button) opens the same menu as search
+                    // results, including "Play next"; a plain tap keeps its old behavior.
+                    .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                     .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -936,18 +941,17 @@ private fun SearchRecommendationRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (item is SongItem) {
-                IconButton(
-                    modifier = Modifier.navigationPopupSource(),
-                    onClick = onMenuClick,
-                    shapes = IconButtonDefaults.shapes(),
-                ) {
-                    Icon(
-                        MetrolistIcons.Default.MoreVert,
-                        contentDescription = stringResource(Res.string.more_options),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+
+            IconButton(
+                modifier = Modifier.navigationPopupSource(),
+                onClick = onLongClick,
+                shapes = IconButtonDefaults.shapes(),
+            ) {
+                Icon(
+                    imageVector = MetrolistIcons.Default.MoreVert,
+                    contentDescription = text.moreOptions,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -984,6 +988,66 @@ private fun searchListItemShape(
             RoundedCornerShape(ComponentShapes.SearchItemCornerRadius)
         }
     }
+
+@Composable
+private fun SearchResultTabs(
+    selectedFilter: SearchFilter?,
+    text: SearchContentText,
+    onFilterSelected: (SearchFilter?) -> Unit,
+) {
+    // Tab order: Artists, Playlists, Albums, Tracks, then the remaining categories.
+    val tabs =
+        listOf(
+            SearchFilter.ARTIST,
+            SearchFilter.PLAYLIST,
+            SearchFilter.ALBUM,
+            SearchFilter.SONG,
+            SearchFilter.VIDEO,
+            SearchFilter.COMMUNITY_PLAYLIST,
+            SearchFilter.PODCAST,
+            SearchFilter.EPISODE,
+            SearchFilter.PROFILE,
+        ).filterAvailableSearchFilters(
+            hideVideoSongs = Settings.shared.hideVideoSongs,
+            hidePodcasts = Settings.shared.hidePodcasts,
+        )
+    val selectedIndex = tabs.indexOf(selectedFilter).coerceAtLeast(0)
+
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) {
+            PrimaryScrollableTabRow(
+                selectedTabIndex = selectedIndex,
+                containerColor = Color.Transparent,
+                edgePadding = 8.dp,
+            ) {
+                tabs.forEach { filter ->
+                    Tab(
+                        selected = filter == tabs[selectedIndex],
+                        onClick = { onFilterSelected(filter) },
+                        text = {
+                            Text(
+                                text =
+                                    when (filter) {
+                                        SearchFilter.ARTIST -> text.filterArtists
+                                        SearchFilter.PLAYLIST -> text.filterPlaylists
+                                        SearchFilter.ALBUM -> text.filterAlbums
+                                        SearchFilter.SONG -> text.filterSongs
+                                        SearchFilter.FEATURED_PLAYLIST -> text.filterFeaturedPlaylists
+                                        SearchFilter.COMMUNITY_PLAYLIST -> text.filterCommunityPlaylists
+                                        SearchFilter.VIDEO -> text.filterVideos
+                                        SearchFilter.PODCAST -> text.filterPodcasts
+                                        SearchFilter.EPISODE -> text.filterEpisodes
+                                        SearchFilter.PROFILE -> text.filterProfiles
+                                    },
+                                maxLines = 1,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 private fun SearchResultsList(
@@ -1040,178 +1104,154 @@ private fun SearchResultsList(
         }
     }
 
-    DragScrollableColumn(
-        state = listState,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .focusRequester(resultsFocusRequester)
-                .focusGroup()
-                .focusRestorer()
-                .desktopArrowScroll(listState),
-        contentPadding = PaddingValues(bottom = 24.dp + bottomContentPadding),
-    ) {
-        item(key = "search_filter_top_safe_space") {
-            Spacer(Modifier.height(12.dp))
-        }
+    Column(modifier = modifier.fillMaxSize()) {
+        SearchResultTabs(
+            selectedFilter = selectedFilter,
+            text = text,
+            onFilterSelected = onFilterSelected,
+        )
 
-        item(key = "search_filter_chips") {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) {
-                    ChipShelf(
-                        options =
-                            SearchFilter.entries.toList().filterAvailableSearchFilters(
-                                hideVideoSongs = Settings.shared.hideVideoSongs,
-                                hidePodcasts = Settings.shared.hidePodcasts,
-                            ),
-                        selectedOption = selectedFilter,
-                        onSelectionChange = onFilterSelected,
-                        label = { filter ->
-                            when (filter) {
-                                SearchFilter.SONG -> text.filterSongs
-                                SearchFilter.ALBUM -> text.filterAlbums
-                                SearchFilter.ARTIST -> text.filterArtists
-                                SearchFilter.FEATURED_PLAYLIST -> text.filterFeaturedPlaylists
-                                SearchFilter.COMMUNITY_PLAYLIST -> text.filterCommunityPlaylists
-                                SearchFilter.VIDEO -> text.filterVideos
-                                SearchFilter.PODCAST -> text.filterPodcasts
-                                SearchFilter.EPISODE -> text.filterEpisodes
-                                SearchFilter.PROFILE -> text.filterProfiles
+        DragScrollableColumn(
+            state = listState,
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .focusRequester(resultsFocusRequester)
+                    .focusGroup()
+                    .focusRestorer()
+                    .desktopArrowScroll(listState),
+            contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp + bottomContentPadding),
+        ) {
+
+            if (isSearching) {
+                item(key = "search_shimmer") {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) {
+                            SearchEnterMotion {
+                                SearchResultsShimmer(sectioned = selectedFilter == null)
                             }
-                        },
-                        allLabel = text.filterAll,
-                    )
-                }
-            }
-        }
-
-        if (isSearching) {
-            item(key = "search_shimmer") {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) {
-                        SearchEnterMotion {
-                            SearchResultsShimmer(sectioned = selectedFilter == null)
                         }
                     }
                 }
+                return@DragScrollableColumn
             }
-            return@DragScrollableColumn
-        }
 
-        if (uiState.searchFailed) {
-            item(key = "search_failed") {
-                Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val searchError =
-                        if (selectedFilter == null) uiState.searchSummary?.onlineSearchError else uiState.filteredResults?.onlineSearchError
-                    Text(
-                        searchError?.localizedYouTubeRequestError(Res.string.search_online_failed)
-                            ?: stringResource(Res.string.youtube_request_failed),
-                    )
-                    TextButton(onClick = { onFilterSelected(selectedFilter) }, shapes = ButtonDefaults.shapes()) {
-                        Text(stringResource(Res.string.retry))
-                    }
-                }
-            }
-        }
-
-        if (showNoResults) {
-            item(key = "no_results") {
-                SearchEnterMotion(modifier = Modifier.fillParentMaxSize()) {
-                    NoResultsFound(text = text, modifier = Modifier.fillParentMaxSize())
-                }
-            }
-            return@DragScrollableColumn
-        }
-
-        if (showingFilteredResults) {
-            itemsIndexed(filteredItems, key = {
-                index,
-                item,
-                ->
-                "filtered_${item::class.simpleName}_${item.id}_$index"
-            }, contentType = {
-                _,
-                item,
-                ->
-                item::class.simpleName
-            }) { _, item ->
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) {
-                        SearchEnterMotion {
-                            SearchResultGroup(
-                                items = listOf(item),
-                                onItemClick = onItemClick,
-                                onVideoItemClick = onVideoItemClick,
-                                onItemLongClick = onItemLongClick,
-                                onSongSave = onSongSave,
-                                currentSongId = currentSongId,
-                                isPlaying = isPlaying,
-                                text = text,
-                                onArtistClick = onArtistClick,
-                                onAlbumClick = onAlbumClick,
-                                onShuffleClick = onShuffleClick,
-                                onMixClick = onMixClick,
-                                itemContainer = itemContainer,
-                                onAlbumPlay = onAlbumPlay,
-                                isWide = isWide,
-                            )
-                        }
-                    }
-                }
-            }
-            if (uiState.loadMoreFailed) {
-                item(key = "filtered_results_retry") {
+            if (uiState.searchFailed) {
+                item(key = "search_failed") {
                     Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(Res.string.search_load_more_failed))
-                        TextButton(onClick = onRetryLoadMore, shapes = ButtonDefaults.shapes()) {
+                        val searchError =
+                            if (selectedFilter == null) uiState.searchSummary?.onlineSearchError else uiState.filteredResults?.onlineSearchError
+                        Text(
+                            searchError?.localizedYouTubeRequestError(Res.string.search_online_failed)
+                                ?: stringResource(Res.string.youtube_request_failed),
+                        )
+                        TextButton(onClick = { onFilterSelected(selectedFilter) }, shapes = ButtonDefaults.shapes()) {
                             Text(stringResource(Res.string.retry))
                         }
                     }
                 }
             }
-            if (isLoadingMore) {
-                item(key = "filtered_results_loading") {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(80.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ContainedLoadingIndicator()
+
+            if (showNoResults) {
+                item(key = "no_results") {
+                    SearchEnterMotion(modifier = Modifier.fillParentMaxSize()) {
+                        NoResultsFound(text = text, modifier = Modifier.fillParentMaxSize())
                     }
                 }
+                return@DragScrollableColumn
             }
-        } else {
-            summaries.forEachIndexed { index, summary ->
-                if (summary.items.isNotEmpty()) {
-                    val sectionTitle = searchSectionTitle(summary, text)
-                    item(key = "section_${index}_${summary.title}") {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                            Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) {
-                                SearchEnterMotion {
-                                    SearchResultGroup(
-                                        title = sectionTitle,
-                                        items = summary.items,
-                                        onItemClick = onItemClick,
-                                        onVideoItemClick = onVideoItemClick,
-                                        onItemLongClick = onItemLongClick,
-                                        onSongSave = onSongSave,
-                                        currentSongId = currentSongId,
-                                        isPlaying = isPlaying,
-                                        text = text,
-                                        onArtistClick = onArtistClick,
-                                        onAlbumClick = onAlbumClick,
-                                        onShuffleClick = onShuffleClick,
-                                        onMixClick = onMixClick,
-                                        itemContainer = itemContainer,
-                                        onAlbumPlay = onAlbumPlay,
-                                        isTopResults = summary.isTopResult,
-                                        isWide = isWide,
-                                    )
-                                }
+
+            if (showingFilteredResults) {
+                itemsIndexed(filteredItems, key = {
+                    index,
+                    item,
+                    ->
+                    "filtered_${item::class.simpleName}_${item.id}_$index"
+                }, contentType = {
+                    _,
+                    item,
+                    ->
+                    item::class.simpleName
+                }) { _, item ->
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) {
+                            SearchEnterMotion {
+                                SearchResultGroup(
+                                    items = listOf(item),
+                                    onItemClick = onItemClick,
+                                    onVideoItemClick = onVideoItemClick,
+                                    onItemLongClick = onItemLongClick,
+                                    onSongSave = onSongSave,
+                                    currentSongId = currentSongId,
+                                    isPlaying = isPlaying,
+                                    text = text,
+                                    onArtistClick = onArtistClick,
+                                    onAlbumClick = onAlbumClick,
+                                    onShuffleClick = onShuffleClick,
+                                    onMixClick = onMixClick,
+                                    itemContainer = itemContainer,
+                                    onAlbumPlay = onAlbumPlay,
+                                    isWide = isWide,
+                                )
                             }
                         }
                     }
-                    item(key = "section_gap_$index") {
-                        Spacer(Modifier.height(24.dp))
+                }
+                if (uiState.loadMoreFailed) {
+                    item(key = "filtered_results_retry") {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(stringResource(Res.string.search_load_more_failed))
+                            TextButton(onClick = onRetryLoadMore, shapes = ButtonDefaults.shapes()) {
+                                Text(stringResource(Res.string.retry))
+                            }
+                        }
+                    }
+                }
+                if (isLoadingMore) {
+                    item(key = "filtered_results_loading") {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(80.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ContainedLoadingIndicator()
+                        }
+                    }
+                }
+            } else {
+                summaries.forEachIndexed { index, summary ->
+                    if (summary.items.isNotEmpty()) {
+                        val sectionTitle = searchSectionTitle(summary, text)
+                        item(key = "section_${index}_${summary.title}") {
+                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                                Box(Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth()) {
+                                    SearchEnterMotion {
+                                        SearchResultGroup(
+                                            title = sectionTitle,
+                                            items = summary.items,
+                                            onItemClick = onItemClick,
+                                            onVideoItemClick = onVideoItemClick,
+                                            onItemLongClick = onItemLongClick,
+                                            onSongSave = onSongSave,
+                                            currentSongId = currentSongId,
+                                            isPlaying = isPlaying,
+                                            text = text,
+                                            onArtistClick = onArtistClick,
+                                            onAlbumClick = onAlbumClick,
+                                            onShuffleClick = onShuffleClick,
+                                            onMixClick = onMixClick,
+                                            itemContainer = itemContainer,
+                                            onAlbumPlay = onAlbumPlay,
+                                            isTopResults = summary.isTopResult,
+                                            isWide = isWide,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        item(key = "section_gap_$index") {
+                            Spacer(Modifier.height(24.dp))
+                        }
                     }
                 }
             }

@@ -9,6 +9,22 @@
     <!-- Bottom navigation -->
     <!-- Translators: Label for app name in the multiple app screens. -->
     <string name="app_name" translatable="false">Metrolist</string>
+    <!-- App Functions (Gemini) -->
+    <string name="appfunctions_display_description">Play music, search artists and manage the queue with voice commands.</string>
+    <string name="appfunction_playing_artist">Playing %1$s.</string>
+    <string name="appfunction_playing_song">Playing %1$s by %2$s.</string>
+    <string name="appfunction_playing_song_no_artist">Playing %1$s.</string>
+    <string name="appfunction_queued_next">Queued %1$s by %2$s to play next.</string>
+    <string name="appfunction_queued_next_no_artist">Queued %1$s to play next.</string>
+    <string name="appfunction_paused">Playback paused.</string>
+    <string name="appfunction_resumed">Playback resumed.</string>
+    <string name="appfunction_next_track">Skipped to the next track.</string>
+    <string name="appfunction_previous_track">Back to the previous track.</string>
+    <string name="appfunction_missing_artist">An artist name is required.</string>
+    <string name="appfunction_artist_not_found">I could not find the artist %1$s.</string>
+    <string name="appfunction_missing_title">A song title is required.</string>
+    <string name="appfunction_song_not_found">I could not find the song %1$s.</string>
+    <string name="appfunction_service_unavailable">MetroList playback is not available right now.</string>
     <string name="account_menu_license" translatable="false">GPL-3.0 MetrolistGroup</string>
     <!-- Translators: Apple mobile platform name displayed in application information. -->
     <!-- Translators: Navigation label for home in the multiple app screens. -->

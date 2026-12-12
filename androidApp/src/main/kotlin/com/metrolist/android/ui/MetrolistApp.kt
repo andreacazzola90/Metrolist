@@ -809,7 +809,6 @@ fun MetrolistApp(
             }
         }
 
-        var searchResultsVisible by rememberSaveable { mutableStateOf(false) }
         val isAndroidTv = remember(context) { context.isAndroidTv() }
         val isAutomotive = remember(context) { context.isAndroidAutomotive() }
         val adaptiveFormFactor =
@@ -835,9 +834,9 @@ fun MetrolistApp(
         val captionHeight = WindowInsets.captionBar.getTop(LocalDensity.current)
         val statusBarHeight = WindowInsets.statusBars.getTop(LocalDensity.current)
         val hasDesktopCaption = shouldUseDesktopCaption(Build.VERSION.SDK_INT, captionHeight, useDesktopLayout, statusBarHeight)
-        val shouldShowNavigationBar =
-            (useDesktopUi || currentRoute in topLevelRoutes) &&
-                !(currentRoute == Screen.Search && searchResultsVisible)
+        // Search must stay reachable from every page, so the navigation bar (with its
+        // Search destination) is always visible; the full player has its own search button.
+        val shouldShowNavigationBar = true
         val usesDirectionalNavigation = isAndroidTv || isAutomotive
         val navigationSuiteType = adaptiveLayout.navigationSuiteType
         val useNavigationRail = !navigationSuiteType.isNavigationBar
@@ -1757,7 +1756,7 @@ fun MetrolistApp(
                                                                 homeScrollToTopEvents,
                                                                 libraryScrollToTopEvents,
                                                                 libraryViewModel,
-                                                                onSearchResultsVisible = { searchResultsVisible = it },
+                                                                onSearchResultsVisible = {},
                                                             )
                                                         }
                                                     CompositionLocalProvider(LocalHostDefaultProvider provides routeHostDefaults) {
@@ -2004,6 +2003,10 @@ fun MetrolistApp(
                                 onNavigateToIntegrations = {
                                     playerBottomSheetState.collapseSoft()
                                     navigator.navigate(Screen.Integrations)
+                                },
+                                onNavigateToSearch = {
+                                    playerBottomSheetState.collapseSoft()
+                                    navigator.navigate(Screen.Search)
                                 },
                             )
                         }

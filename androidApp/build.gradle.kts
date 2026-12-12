@@ -181,6 +181,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.kotlin.ksp)
     alias(libs.plugins.sentry.android)
 }
 
@@ -264,7 +265,7 @@ android {
         applicationId = "com.metrolist.music"
         minSdk = 24
         targetSdk = 37
-        versionCode = 156
+        versionCode = 157
         versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -323,9 +324,11 @@ android {
             buildConfigField("Boolean", "UPDATER_ENABLED", "false")
             matchingFallbacks += "release"
         }
+        // Debug builds are the same Metrolist app (same applicationId and label),
+        // so an APK installed over an existing Metrolist updates it instead of
+        // appearing as a second app.
         debug {
-            applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "Metrolist KMP Debug"
+            manifestPlaceholders["appLabel"] = "Metrolist"
         }
     }
 
@@ -469,6 +472,8 @@ dependencies {
     implementation(libs.media3.datasource)
     implementation(libs.media3.ui)
     implementation(libs.androidx.car.app)
+    implementation(libs.androidx.appfunctions)
+    ksp(libs.androidx.appfunctions.compiler)
     implementation(libs.androidx.media)
 
     implementation(libs.coil)

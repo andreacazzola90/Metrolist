@@ -3404,6 +3404,10 @@ class MusicService :
 
     internal fun playFromSearch(request: VoiceSearchRequest) {
         serviceScope.launch {
+            if (request.intent != VoiceSearchIntent.PLAY) {
+                queueVoiceRequest(request)
+                return@launch
+            }
             val generation = automotivePlaybackRequestGate.start(AndroidListenTogetherManager.isGuestPlaybackLocked)
             val result =
                 try {
@@ -3416,6 +3420,69 @@ class MusicService :
                 prepare()
                 play()
             }
+        }
+    }
+
+    // Voice commands from Gemini / Android Auto: resolve a voice request and start
+    // playback on the MediaSession player, reporting the outcome as a SessionResult.
+    private suspend fun playVoiceRequest(request: VoiceSearchRequest): SessionResult {
+        if (AndroidListenTogetherManager.isGuestPlaybackLocked) {
+            return SessionResult(SessionError.ERROR_PERMISSION_DENIED)
+        }
+        if (request.matchQuery.isBlank()) {
+            return SessionResult(SessionError.ERROR_BAD_VALUE)
+        }
+        if (request.intent != VoiceSearchIntent.PLAY) {
+            return queueVoiceRequest(request)
+        }
+        return try {
+            val generation = automotivePlaybackRequestGate.start(AndroidListenTogetherManager.isGuestPlaybackLocked)
+            val result = resolveVoicePlayback(request, generation)
+            media3Player?.apply {
+                setMediaItems(result.mediaItems, result.startIndex, result.startPositionMs)
+                prepare()
+                play()
+            }
+            SessionResult(SessionResult.RESULT_SUCCESS)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: IllegalArgumentException) {
+            SessionResult(SessionError.ERROR_BAD_VALUE)
+        } catch (error: Exception) {
+            Timber.tag(TAG).w(error, "Voice request failed")
+            SessionResult(SessionError.ERROR_IO)
+        }
+    }
+
+    // "Aggiungi X come prossima" / "aggiungi X alla coda" delivered as a MediaSession
+    // search query: resolve the song like a voice play request, then enqueue it
+    // without interrupting the current track.
+    private suspend fun queueVoiceRequest(request: VoiceSearchRequest): SessionResult {
+        if (AndroidListenTogetherManager.isGuestPlaybackLocked) {
+            return SessionResult(SessionError.ERROR_PERMISSION_DENIED)
+        }
+        if (request.matchQuery.isBlank()) {
+            return SessionResult(SessionError.ERROR_BAD_VALUE)
+        }
+        val playNext = request.intent == VoiceSearchIntent.PLAY_NEXT
+        Timber.tag(TAG).i("Voice queue request intent=%s query=%s", request.intent, request.matchQuery)
+        return try {
+            playbackRestoreJob.join()
+            val queue = resolveVoiceSongs(request)
+            val song = queue.songs.firstOrNull() ?: throw IllegalArgumentException(getString(Res.string.search_no_results))
+            val songs = listOf(song.asManuallyAddedQueueItem())
+            val action = if (playNext) DcPlaybackAction.PLAY_NEXT else DcPlaybackAction.ADD
+            if (!AndroidDeviceConnect.intercept(DcPlaybackCommand(action, songs = songs))) {
+                addToQueue(songs, playNext)
+            }
+            SessionResult(SessionResult.RESULT_SUCCESS)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: IllegalArgumentException) {
+            SessionResult(SessionError.ERROR_BAD_VALUE)
+        } catch (error: Exception) {
+            Timber.tag(TAG).w(error, "Voice queue request failed")
+            SessionResult(SessionError.ERROR_IO)
         }
     }
 
@@ -3634,6 +3701,9 @@ class MusicService :
                     commands.add(MediaSessionConstants.CommandToggleShuffle)
                     commands.add(MediaSessionConstants.CommandToggleRepeat)
                     commands.add(MediaSessionConstants.CommandToggleStartRadio)
+                    commands.add(MediaSessionConstants.CommandPlayArtist)
+                    commands.add(MediaSessionConstants.CommandPlaySong)
+                    commands.add(MediaSessionConstants.CommandQueueSongNext)
                     MediaArtworkProvider.allowedPackages += controller.packageName
                 }
                 return MediaSession.ConnectionResult.accept(
@@ -3654,6 +3724,9 @@ class MusicService :
                     .add(MediaSessionConstants.CommandToggleStartRadio)
                     .add(MediaSessionConstants.CommandAddToQueue)
                     .add(MediaSessionConstants.CommandAddToTargetPlaylist)
+                    .add(MediaSessionConstants.CommandPlayArtist)
+                    .add(MediaSessionConstants.CommandPlaySong)
+                    .add(MediaSessionConstants.CommandQueueSongNext)
                     .build()
             MediaArtworkProvider.allowedPackages += controller.packageName
             return MediaSession.ConnectionResult.accept(
@@ -3779,6 +3852,41 @@ class MusicService :
                                 }
                             },
                         )
+                    }
+                }
+
+                MediaSessionConstants.ACTION_PLAY_ARTIST -> {
+                    return serviceScope.future {
+                        val artist = args.getString(MediaSessionConstants.EXTRA_ARG_ARTIST).orEmpty()
+                        playVoiceRequest(VoiceSearchRequest(query = artist, focus = VoiceSearchFocus.ARTIST, artist = artist))
+                    }
+                }
+
+                MediaSessionConstants.ACTION_PLAY_SONG -> {
+                    return serviceScope.future {
+                        val title = args.getString(MediaSessionConstants.EXTRA_ARG_TITLE).orEmpty()
+                        val artist = args.getString(MediaSessionConstants.EXTRA_ARG_ARTIST).orEmpty()
+                        playVoiceRequest(VoiceSearchRequest(query = title, focus = VoiceSearchFocus.SONG, title = title, artist = artist))
+                    }
+                }
+
+                MediaSessionConstants.ACTION_QUEUE_SONG_NEXT -> {
+                    return serviceScope.future {
+                        val title = args.getString(MediaSessionConstants.EXTRA_ARG_TITLE).orEmpty()
+                        val artist = args.getString(MediaSessionConstants.EXTRA_ARG_ARTIST).orEmpty()
+                        try {
+                            val queue =
+                                resolveVoiceSongs(
+                                    VoiceSearchRequest(query = title, focus = VoiceSearchFocus.SONG, title = title, artist = artist),
+                                )
+                            val song = queue.songs.firstOrNull() ?: throw IllegalArgumentException(getString(Res.string.search_no_results))
+                            addToQueue(listOf(song), playNext = true)
+                            SessionResult(SessionResult.RESULT_SUCCESS)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: IllegalArgumentException) {
+                            SessionResult(SessionError.ERROR_BAD_VALUE)
+                        }
                     }
                 }
 
@@ -4022,8 +4130,25 @@ class MusicService :
                 val requestedItem = mediaItems.singleOrNull()
                 val searchQuery = requestedItem?.requestMetadata?.searchQuery
                 if (searchQuery != null) {
+                    val voiceRequest = voiceSearchRequest(searchQuery, requestedItem.requestMetadata.extras)
+                    if (voiceRequest.intent != VoiceSearchIntent.PLAY) {
+                        // Queue-next/add-to-queue must not replace or interrupt the
+                        // current queue: enqueue as a side effect and hand the
+                        // session its current items back unchanged.
+                        val result = queueVoiceRequest(voiceRequest)
+                        if (result.resultCode != SessionResult.RESULT_SUCCESS) {
+                            throw CancellationException()
+                        }
+                        val state = player.queueState.value
+                        val currentIndex = state.currentIndex.takeIf { it in state.entries.indices } ?: 0
+                        return@future MediaSession.MediaItemsWithStartPosition(
+                            state.entries.map(::automotiveQueueItem),
+                            currentIndex,
+                            player.currentPosition.value,
+                        )
+                    }
                     return@future resolveVoicePlayback(
-                        voiceSearchRequest(searchQuery, requestedItem.requestMetadata.extras),
+                        voiceRequest,
                         requestGeneration,
                     )
                 }

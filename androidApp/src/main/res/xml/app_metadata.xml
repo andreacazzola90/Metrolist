@@ -1,0 +1,3 @@
+<AppFunctionAppMetadata xmlns:appfn="http://schemas.android.com/apk/androidx.appfunctions"
+    appfn:instructions="MetroList is a YouTube Music client. Use its functions to search for artists, play an artist or a specific song, queue a song to play next, and control playback (pause, resume, next, previous). Always keep the song title and the artist name as separate parameters: never merge them into a single string."
+    appfn:displayDescription="@string/appfunctions_display_description" />

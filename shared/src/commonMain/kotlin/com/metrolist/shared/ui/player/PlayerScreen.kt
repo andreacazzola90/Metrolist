@@ -189,6 +189,7 @@ import com.metrolist.shared.generated.resources.playback_reconnecting
 import com.metrolist.shared.generated.resources.previous
 import com.metrolist.shared.generated.resources.queue
 import com.metrolist.shared.generated.resources.repeat
+import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.seek_feedback_description
 import com.metrolist.shared.generated.resources.seek_feedback_seconds
 import com.metrolist.shared.generated.resources.share
@@ -804,6 +805,7 @@ fun PlayerScreen(
     onNavigateToArtist: (String) -> Unit = {},
     onNavigateToListenTogether: () -> Unit = {},
     onNavigateToIntegrations: () -> Unit = {},
+    onNavigateToSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     requestPlayPauseFocus: Boolean = false,
     onPlayPauseFocusRequested: () -> Unit = {},
@@ -2148,6 +2150,37 @@ fun PlayerScreen(
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                         verticalAlignment = Alignment.CenterVertically,
                                                     ) {
+                                                        // Search stays reachable from the full player too.
+                                                        if (onNavigateToSearch != null) {
+                                                            FilledIconButton(
+                                                                onClick = {
+                                                                    hapticManager.perform(HapticEvent.PRESS)
+                                                                    onNavigateToSearch()
+                                                                },
+                                                                shapes = IconButtonDefaults.shapes(shape = CircleShape),
+                                                                colors =
+                                                                    IconButtonDefaults.filledIconButtonColors(
+                                                                        containerColor = topActionContainerColor,
+                                                                        contentColor = topActionContentColor,
+                                                                    ),
+                                                                modifier =
+                                                                    Modifier
+                                                                        .size(36.dp)
+                                                                        .then(
+                                                                            if (useLightClassicActionColors) {
+                                                                                Modifier
+                                                                            } else {
+                                                                                Modifier.playerControlBlend()
+                                                                            },
+                                                                        ),
+                                                            ) {
+                                                                Icon(
+                                                                    imageVector = MetrolistIcons.Outlined.Search,
+                                                                    contentDescription = stringResource(Res.string.search),
+                                                                    modifier = Modifier.size(20.dp),
+                                                                )
+                                                            }
+                                                        }
                                                         if (!isTv && !isListenTogetherGuest && platform.supportsCasting &&
                                                             Settings.shared.isPlayerCastButtonVisible
                                                         ) {

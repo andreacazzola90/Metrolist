@@ -14,8 +14,11 @@ import androidx.car.app.model.CarIcon
 import androidx.car.app.model.GridItem
 import androidx.car.app.model.GridSection
 import androidx.car.app.model.Header
+import androidx.car.app.model.ItemList
 import androidx.car.app.model.Row
 import androidx.car.app.model.RowSection
+import androidx.car.app.model.SearchTemplate
+import androidx.car.app.model.SearchTemplate.SearchCallback
 import androidx.car.app.model.Section
 import androidx.car.app.model.SectionedItemTemplate
 import androidx.car.app.model.Template
@@ -162,6 +165,19 @@ internal class CarMediaConnection(
         val result = browser().sendCustomCommand(MediaSessionConstants.CommandAddToQueue, args).await()
         check(result.resultCode == SessionResult.RESULT_SUCCESS) { "Car queue action failed: ${result.resultCode}" }
     }
+
+    suspend fun search(
+        query: String,
+        page: Int,
+        pageSize: Int,
+    ): List<MediaItem> {
+        val browser = browser()
+        val result = browser.getSearchResult(query, page, pageSize, null).await()
+        check(result.resultCode == LibraryResult.RESULT_SUCCESS) {
+            "Search for $query failed: ${result.resultCode}"
+        }
+        return result.value.orEmpty()
+    }
 }
 
 internal class CarBrowseScreen(
@@ -241,6 +257,16 @@ internal class CarBrowseScreen(
                     Action
                         .Builder(Action.MEDIA_PLAYBACK)
                         .setOnClickListener { screenManager.pushWithinLimit(CarNowPlayingScreen(carContext, media)) }
+                        .build(),
+                )
+                .addAction(
+                    Action
+                        .Builder()
+                        .setTitle(carContext.getString(R.string.search))
+                        .setOnClickListener {
+                            carContext.getCarService(ScreenManager::class.java)
+                                .pushWithinLimit(CarSearchScreen(carContext, media))
+                        }
                         .build(),
                 )
         val loaded = sections ?: return template.setLoading(true).build()
@@ -381,6 +407,96 @@ internal class CarBrowseScreen(
             }
         }
         screenManager.pushWithinLimit(CarNowPlayingScreen(carContext, media))
+    }
+}
+
+internal class CarSearchScreen(
+    carContext: CarContext,
+    private val media: CarMediaConnection,
+) : Screen(carContext) {
+    private var query = ""
+    private var results: List<MediaItem> = emptyList()
+    private var loading = false
+    private var searchJob: Job? = null
+
+    override fun onGetTemplate(): Template {
+        val template =
+            SearchTemplate
+                .Builder(
+                    object : SearchCallback {
+                        override fun onSearchTextChanged(searchText: String) {
+                            // Search only on submit, so typing does not distract the driver.
+                        }
+
+                        override fun onSearchSubmitted(searchText: String) {
+                            query = searchText
+                            load()
+                        }
+                    },
+                ).setHeaderAction(Action.BACK)
+                .setSearchHint(carContext.getString(R.string.search))
+                .setShowKeyboardByDefault(query.isEmpty())
+                .setLoading(loading)
+        if (results.isNotEmpty()) {
+            template.setItemList(
+                ItemList
+                    .Builder()
+                    .apply { results.forEach { item -> addItem(row(item)) } }
+                    .build(),
+            )
+        }
+        return template.build()
+    }
+
+    private fun row(item: MediaItem): Row {
+        val metadata = item.mediaMetadata
+        val builder =
+            Row
+                .Builder()
+                .setTitle(metadata.title?.toString().orEmpty())
+                .setBrowsable(metadata.isBrowsable == true)
+                .setOnClickListener { open(item) }
+        (metadata.subtitle ?: metadata.artist)?.takeIf { it.isNotBlank() }?.let(builder::addText)
+        return builder.build()
+    }
+
+    private fun open(item: MediaItem) {
+        if (item.mediaMetadata.isBrowsable == true) {
+            screenManager.pushWithinLimit(
+                CarBrowseScreen(carContext, media, item.mediaId, item.mediaMetadata.title?.toString().orEmpty()),
+            )
+            return
+        }
+        lifecycleScope.launch {
+            try {
+                media.play(item)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Timber.w(error, "Car search could not play %s", item.mediaId)
+            }
+        }
+        screenManager.pushWithinLimit(CarNowPlayingScreen(carContext, media))
+    }
+
+    private fun load() {
+        searchJob?.cancel()
+        searchJob =
+            lifecycleScope.launch {
+                loading = true
+                invalidate()
+                results =
+                    try {
+                        media.search(query, 0, 50)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Timber.w(error, "Car search failed for %s", query)
+                        emptyList()
+                    }
+                loading = false
+                invalidate()
+            }
     }
 }
 
