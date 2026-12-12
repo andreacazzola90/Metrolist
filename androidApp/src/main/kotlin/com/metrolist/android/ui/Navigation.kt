@@ -40,7 +40,7 @@ import com.metrolist.shared.generated.resources.home
 import com.metrolist.shared.generated.resources.listen_together
 import com.metrolist.shared.generated.resources.menu_history
 import com.metrolist.shared.generated.resources.mysterious_fourth_tab
-import com.metrolist.shared.generated.resources.recognize_nearby_music
+import com.metrolist.shared.generated.resources.voice_search
 import com.metrolist.shared.generated.resources.search
 import com.metrolist.shared.generated.resources.settings
 import com.metrolist.shared.generated.resources.statistics
@@ -153,17 +153,17 @@ fun MetrolistNavigationScaffold(
     val hapticManager = rememberMetrolistHaptics()
     val scope = rememberCoroutineScope()
     var suppressSearchClick by remember { mutableStateOf(false) }
-    val recognizeNearbyMusic = stringResource(Res.string.recognize_nearby_music)
+    val voiceSearchLabel = stringResource(Res.string.voice_search)
     val usesNavigationRail = !navigationSuiteType.isNavigationBar
     val itemFocusRequesters = remember(screens) { screens.map { FocusRequester() } }
 
     fun searchLongPressModifier(screen: Screen): Modifier =
-        if (screen == Screen.Search && Settings.shared.voiceSearchEnabled) {
+        if (screen == Screen.Search) {
             Modifier
                 .semantics {
                     customActions =
                         listOf(
-                            CustomAccessibilityAction(recognizeNearbyMusic) {
+                            CustomAccessibilityAction(voiceSearchLabel) {
                                 hapticManager.perform(HapticEvent.LONG_PRESS)
                                 onSearchLongClick()
                                 true

@@ -765,6 +765,20 @@
                 android:resource="@xml/recognizer_widget_info" />
         </receiver>
 
+
+        <receiver
+            android:name="com.metrolist.android.widget.VoiceCommandWidgetReceiver"
+            android:exported="true"
+            android:label="@string/voice_search">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/voice_command_widget_info" />
+        </receiver>
+
         <service
             android:name="com.metrolist.android.recognition.RecognitionWidgetService"
             android:exported="false"
@@ -777,6 +791,20 @@
             android:launchMode="singleTask"
             android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+
+        <activity
+            android:name="com.metrolist.android.voice.VoiceCommandActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/voice_search"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="com.metrolist.music.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name="com.metrolist.android.quicksettings.MusicRecognizerTileService"

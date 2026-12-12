@@ -248,6 +248,7 @@ import com.metrolist.android.utils.isAndroidTv
 import com.metrolist.android.utils.startActivitySafely
 import com.metrolist.android.viewmodels.LibraryViewModel
 import com.metrolist.android.viewmodels.PlaybackViewModel
+import com.metrolist.android.voice.VoiceCommandActivity
 import com.metrolist.android.widget.PlaylistWidgetReceiver
 import com.metrolist.innertubex.utils.YouTubeUrlParser
 import com.metrolist.shared.auth.AuthManager
@@ -1451,7 +1452,12 @@ fun MetrolistApp(
                                 navigationSuiteType = navigationSuiteType,
                                 navigationVisible = shouldShowNavigationBar,
                                 containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface,
-                                onSearchLongClick = { navigator.navigate(Screen.Recognition) },
+                                onSearchLongClick = {
+                                    context.startActivity(
+                                        Intent(context, VoiceCommandActivity::class.java)
+                                            .setAction(VoiceCommandActivity.ACTION_VOICE_COMMAND),
+                                    )
+                                },
                                 floatingNavigation = useFloatingNavBar,
                                 onFloatingNavigationOccupiedHeightChanged = {
                                     floatingNavBarHeight = it
@@ -2425,7 +2431,7 @@ fun Intent.toIncomingDestination(): IncomingDestination? {
 
     return when (action) {
         MainActivity.ACTION_SEARCH -> {
-            IncomingDestination.Search(null)
+            IncomingDestination.Search(getStringExtra(SearchManager.QUERY)?.trim()?.takeIf(String::isNotBlank))
         }
 
         MainActivity.ACTION_LIBRARY -> {

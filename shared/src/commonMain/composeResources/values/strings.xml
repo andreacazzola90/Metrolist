@@ -1399,8 +1399,10 @@
     <string name="voice_search_prompt">What do you want to listen to?</string>
     <!-- Translators: Error message about voice search unavailable in the search. -->
     <string name="voice_search_unavailable">Voice search is not available on this device.</string>
+    <!-- Translators: Error message when a spoken voice command could not be understood. -->
+    <string name="voice_command_not_understood">I did not understand that. Try saying a song or artist name.</string>
     <!-- Translators: Supporting text beneath the voice search setting option in the settings. -->
-    <string name="voice_search_setting_desc">Use the microphone button to search by voice. Hold the Search navigation item to recognize music playing nearby.</string>
+    <string name="voice_search_setting_desc">Use the microphone button to search by voice. Hold the Search navigation item to start a voice command.</string>
 
     <!-- Settings: Backup & Restore -->
     <!-- Translators: Heading for restore in the Backup & Restore. -->
@@ -3310,6 +3312,8 @@
     <!-- Translators: Label for turntable in the Android home-screen widget. -->
     <string name="widget_turntable">Turntable</string>
     <!-- Translators: Label for the music recognizer option in the Android home-screen widget picker. -->
+    <!-- Translators: Supporting text beneath the voice command option in the Android home-screen widget picker. -->
+    <string name="widget_voice_command_description">Play a song, queue it next or search an artist by voice from your home screen</string>
     <string name="widget_recognizer_name">Music recognizer</string>
     <!-- Translators: Supporting text beneath the music recognizer option in the Android home-screen widget picker. -->
     <string name="widget_recognizer_description">Identify songs playing around you from your home screen</string>

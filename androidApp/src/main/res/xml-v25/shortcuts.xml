@@ -21,4 +21,15 @@
         android:shortcutShortLabel="@string/crash_logs">
         <intent android:action="com.metrolist.music.action.CRASH_LOGS" />
     </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/shortcut_voice_command"
+        android:shortcutId="voice_command"
+        android:shortcutShortLabel="@string/voice_search"
+        android:shortcutLongLabel="@string/voice_search">
+        <intent
+            android:action="com.metrolist.music.action.VOICE_COMMAND"
+            android:targetPackage="com.metrolist.music"
+            android:targetClass="com.metrolist.android.voice.VoiceCommandActivity" />
+    </shortcut>
 </shortcuts>
